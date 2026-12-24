@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SH-8 — SSH servers</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d1117; --card:#161b22; --line:#30363d;
+          --text:#e6edf3; --muted:#8b949e; --accent:#3fb950; --bad:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:880px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  input, button { font:inherit; border-radius:8px; border:1px solid var(--line);
+                  background:var(--card); color:var(--text); padding:9px 12px; }
+  #q { width:100%; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line);
+          border-radius:10px; padding:14px 16px; margin-bottom:10px; }
+  .row { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+  .name { font-weight:600; font-size:16px; }
+  .addr, .meta { color:var(--muted); }
+  .tag { border:1px solid var(--line); border-radius:999px; padding:0 8px;
+         font-size:12px; color:var(--muted); }
+  code { display:block; margin-top:8px; padding:8px 10px; background:var(--bg);
+         border:1px solid var(--line); border-radius:8px; overflow-x:auto;
+         font:13px ui-monospace,Menlo,Consolas,monospace; }
+  .actions { margin-left:auto; display:flex; gap:8px; }
+  button { cursor:pointer; } button:hover { border-color:var(--accent); }
+  .ok { color:var(--accent); } .fail { color:var(--bad); }
+  form { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin:22px 0; }
+  @media (max-width:640px) { form { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>SH-8</h1>
+  <p class="sub">Your saved SSH servers. Copy a command into your terminal —
+     this page never connects or runs anything itself.</p>
+  <input id="q" type="search" placeholder="Search name, host, group, tag…" autocomplete="off">
+  <div id="list"></div>
+  <form id="add">
+    <input name="name" placeholder="name (web-1)" required>
+    <input name="hostname" placeholder="host (example.com)" required>
+    <button type="submit">Add server</button>
+  </form>
+  <p class="sub" id="status"></p>
+</main>
+<script>
+const list = document.getElementById('list');
+const status = document.getElementById('status');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
+  (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function load(q = '') {
+  const res = await fetch('/api/servers?q=' + encodeURIComponent(q));
+  const data = await res.json();
+  list.innerHTML = data.servers.map((s) => `
+    <div class="card">
+      <div class="row">
+        <span class="name">${esc(s.name)}</span>
+        <span class="addr">${esc(s.user ? s.user + '@' : '')}${esc(s.hostname)}:${s.port}</span>
+        ${s.group ? `<span class="tag">${esc(s.group)}</span>` : ''}
+        ${(s.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join('')}
+        <span class="actions">
+          <button data-check="${esc(s.name)}">Check</button>
+          <button data-copy="${esc(s.command)}">Copy ssh</button>
+          <button data-remove="${esc(s.name)}">Remove</button>
+        </span>
+      </div>
+      <code>${esc(s.command)}</code>
+      <div class="meta" id="check-${esc(s.name)}"></div>
+    </div>`).join('') || '<p class="sub">No servers yet. Add one below or run <code>sh8 import</code>.</p>';
+}
+
+document.getElementById('q').addEventListener('input', (e) => load(e.target.value));
+list.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.dataset.copy) {
+    await navigator.clipboard.writeText(btn.dataset.copy);
+    status.textContent = 'Copied: ' + btn.dataset.copy;
+  }
+  if (btn.dataset.remove) {
+    await fetch('/api/servers/' + encodeURIComponent(btn.dataset.remove), { method: 'DELETE' });
+    load(document.getElementById('q').value);
+  }
+  if (btn.dataset.check) {
+    const slot = document.getElementById('check-' + btn.dataset.check);
+    slot.textContent = 'Checking…';
+    const res = await fetch('/api/check', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: btn.dataset.check }),
+    });
+    const { results } = await res.json();
+    const r = results[0];
+    slot.innerHTML = r.ok
+      ? `<span class="ok">reachable</span> in ${r.ms}ms ${esc(r.banner || '')}`
+      : `<span class="fail">unreachable</span> ${esc(r.error || '')}`;
+  }
+});
+document.getElementById('add').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  const res = await fetch('/api/servers', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  status.textContent = res.ok ? 'Added ' + data.server.name : 'Error: ' + data.error;
+  if (res.ok) { e.target.reset(); load(); }
+});
+load();
+</script>
+</body>
+</html>
