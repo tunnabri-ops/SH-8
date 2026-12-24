@@ -1,0 +1,1 @@
+{"servers":[{"group":"production","hostname":"web1.example.com","localForwards":["8080 localhost:80"],"name":"web-1","options":{},"port":22,"remoteForwards":[],"tags":["web","eu"],"user":"deploy"}],"snippets":[{"command":"df -h","name":"disk"},{"command":"journalctl -n 50 --no-pager","name":"logs"}],"version":1,"workspaces":[{"name":"morning","servers":["web-1"]}]}
